@@ -1,6 +1,8 @@
 # Design: bind-evidence-to-base
 
-## Proposed decisions (need sign-off before implementation)
+Status: approved and implemented.
+
+## Decisions
 
 - **D1 Evidence carries its base.** `CandidateEvidence` gains
   `base: string`. Rejected: clearing evidence on rebase alone, which
@@ -15,7 +17,7 @@
   guard stays, so the transaction conflicts again and can be rebased
   again.
 
-## Open question
+## Resolved question
 
-Should `conflicted` also lead to `rebase_change`? Today it leads only to
-`recovered`. Proposed: no, keep this change to the approval path.
+Should `conflicted` also lead to `rebase_change`? No: it keeps leading
+only to `recovered`; this change stays on the approval path.

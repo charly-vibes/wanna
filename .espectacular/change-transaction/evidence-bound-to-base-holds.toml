@@ -1,0 +1,12 @@
+archetype = "PF"
+authored_with = "0.13.0"
+derived_from = "evidence_bound_to_base_holds@b1f01f049ca2"
+description = "`TypeScript conformance test: assert invariant evidence_bound_to_base at its trust boundary and under its stated edge cases.`"
+falsifiability_class = "safety"
+id = "evidence-bound-to-base-holds"
+status = "active"
+superseded_by = ""
+
+[[tests.shell]]
+command = "npx vitest run tests/change-transaction/properties*.test.ts -t 'TypeScript conformance test: assert invariant evidence_bound_to_base at its trust boundary and under its stated edge cases.'"
+timeout_seconds = 120

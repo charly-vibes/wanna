@@ -24,6 +24,7 @@ import {
 } from "./reuse-scenarios";
 import { TextBackend } from "@tambor/render/text.ts";
 import type { AnyDraw } from "@tambor/render/primitives.ts";
+import { bounds } from "@tambor/views/model.ts";
 
 const FIXTURE = {
   key: { sessionId: "tambor-session", taskId: "artifact-1" },
@@ -33,12 +34,13 @@ const FIXTURE = {
 } as const;
 
 /** Draw the demo's current view through the corpus text backend and read the
- * cell grid. The container spans the whole view: corpus buttons carry generous
- * touch-slop padding and the slider track is TRACK_HEIGHT=10 cells tall, so the
- * mounted widget stack is ~100 cells tall. */
+ * cell grid. The container is the view's own bounds: cells outside it are
+ * dropped, and widget sizes (e.g. the button touch floor) are tambor's to
+ * change. */
 function renderedText(app: TamborReviewApp): string {
-  const backend = new TextBackend({ containerSize: [100, 100] });
-  backend.draw(app.view() as unknown as AnyDraw);
+  const view = app.view();
+  const backend = new TextBackend({ containerSize: bounds(view) });
+  backend.draw(view as unknown as AnyDraw);
   return backend.grid.map((row) => row.join("")).join("\n");
 }
 

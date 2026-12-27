@@ -14,7 +14,8 @@ A change transaction records a base revision, candidate revision, validation res
 | id | kind | expr | traces_to |
 |---|---|---|---|
 | base_revision_pinned | invariant | Every change transaction pins the active base revision it was derived from. | [[change.transaction]] |
-| optimistic_conflict_checked | invariant | Commit succeeds only if the active revision still matches the transaction base revision or an explicit rebase succeeds. | [[change.transaction]] |
+| optimistic_conflict_checked | invariant | Commit succeeds only if the active revision still matches the transaction base revision. | [[change.transaction]] |
+| evidence_bound_to_base | invariant | Evidence names the base revision it was gathered on; a candidate is validated or committed only when that revision equals the transaction base revision, and a rebase targets only the active revision, pins it as the new base and returns the transaction to previewed. | [[change.transaction]] |
 | commit_atomic | invariant | A successful commit changes the active revision pointer atomically with its durable revision record. | [[change.transaction]] |
 | validation_evidence_retained | invariant | The committed revision records validation, test, safety, and approval evidence used to accept it. | [[change.transaction]] |
 | failed_commit_preserves_active | invariant | A failed or rejected transaction leaves the active revision unchanged. | [[change.transaction]] |
@@ -40,6 +41,7 @@ A change transaction records a base revision, candidate revision, validation res
 | validate_change | previewed | validated | [[change.transaction.validation_evidence_retained]] |
 | request_approval | validated | awaiting_approval | [[change.transaction.commit_atomic]] |
 | commit_change | awaiting_approval | committed | [[change.transaction.optimistic_conflict_checked]] |
+| rebase_change | awaiting_approval | previewed | [[change.transaction.evidence_bound_to_base]] |
 | reject_change | validated | rejected | ¬([[change.transaction.validation_evidence_retained]]) |
 | detect_revision_conflict | awaiting_approval | conflicted | ¬([[change.transaction.optimistic_conflict_checked]]) |
 | recover_interrupted_change | conflicted | recovered | [[change.transaction.inflight_operations_not_replayed]] |
@@ -49,6 +51,7 @@ A change transaction records a base revision, candidate revision, validation res
 |---|---|---|---|---|
 | base_revision_pinned_holds | unit | [[change.transaction.base_revision_pinned]] | `any::<String>()` | `TypeScript conformance test: assert invariant base_revision_pinned at its trust boundary and under its stated edge cases.` |
 | optimistic_conflict_checked_holds | unit | [[change.transaction.optimistic_conflict_checked]] | `any::<String>()` | `TypeScript conformance test: assert invariant optimistic_conflict_checked at its trust boundary and under its stated edge cases.` |
+| evidence_bound_to_base_holds | unit | [[change.transaction.evidence_bound_to_base]] | `any::<String>()` | `TypeScript conformance test: assert invariant evidence_bound_to_base at its trust boundary and under its stated edge cases.` |
 | commit_atomic_holds | unit | [[change.transaction.commit_atomic]] | `any::<String>()` | `TypeScript conformance test: assert invariant commit_atomic at its trust boundary and under its stated edge cases.` |
 | validation_evidence_retained_holds | unit | [[change.transaction.validation_evidence_retained]] | `any::<String>()` | `TypeScript conformance test: assert invariant validation_evidence_retained at its trust boundary and under its stated edge cases.` |
 | failed_commit_preserves_active_holds | unit | [[change.transaction.failed_commit_preserves_active]] | `any::<String>()` | `TypeScript conformance test: assert invariant failed_commit_preserves_active at its trust boundary and under its stated edge cases.` |
@@ -81,6 +84,11 @@ Each declared model transition SHALL be carried by a domain-behavior scenario na
 - **WHEN** the model is in the `awaiting_approval` state and the `commit_change` transition guard holds ([[change.transaction.optimistic_conflict_checked]])
 - **THEN** the model enters the `committed` state and records the transition
 - **VERIFIES** [[change.transaction.optimistic_conflict_checked_holds]]
+
+#### Scenario: rebase-change moves `awaiting_approval` to `previewed`
+- **WHEN** the model is in the `awaiting_approval` state and the `rebase_change` transition guard holds ([[change.transaction.evidence_bound_to_base]])
+- **THEN** the model enters the `previewed` state and records the transition
+- **VERIFIES** [[change.transaction.evidence_bound_to_base_holds]]
 
 #### Scenario: reject-change moves `validated` to `rejected`
 - **WHEN** the model is in the `validated` state and the `reject_change` transition guard evaluates false (¬([[change.transaction.validation_evidence_retained]]))

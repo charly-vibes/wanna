@@ -46,12 +46,12 @@ function candidateWith(id: string, evidence: CandidateRevision["evidence"]): Can
   return { id, evidence };
 }
 
-export function evidencedCandidate(id = "rev-2"): CandidateRevision {
-  return candidateWith(id, { validation: ["v-1"], test: ["t-1"], safety: ["s-1"] });
+export function evidencedCandidate(id = "rev-2", base = BASE): CandidateRevision {
+  return candidateWith(id, { base, validation: ["v-1"], test: ["t-1"], safety: ["s-1"] });
 }
 
 export function validationOnlyCandidate(id = "rev-2"): CandidateRevision {
-  return candidateWith(id, { validation: ["v-1"] });
+  return candidateWith(id, { base: BASE, validation: ["v-1"] });
 }
 
 export function bareCandidate(id = "rev-2"): CandidateRevision {

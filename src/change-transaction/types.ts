@@ -18,6 +18,7 @@ export type TransitionId =
   | "validate_change"
   | "request_approval"
   | "commit_change"
+  | "rebase_change"
   | "reject_change"
   | "detect_revision_conflict"
   | "recover_interrupted_change";
@@ -25,12 +26,15 @@ export type TransitionId =
 export type GuardEvidenceKind = "validation" | "test" | "safety";
 
 export interface CandidateEvidence {
+  /** Base revision the evidence was gathered on. */
+  readonly base: string;
   readonly validation?: readonly string[];
   readonly test?: readonly string[];
   readonly safety?: readonly string[];
 }
 
 export interface FullEvidence {
+  readonly base: string;
   readonly validation: readonly string[];
   readonly test: readonly string[];
   readonly safety: readonly string[];
@@ -72,7 +76,10 @@ export interface InterruptedOperation {
 export type RecoveryPolicy = { readonly kind: "mark_only" } | { readonly kind: "replay" };
 
 export interface TransitionInput {
-  readonly rebaseTo?: string;
+  /** rebase_change: the revision to rebase onto; only the active revision is accepted. */
+  readonly target?: string;
+  /** rebase_change: the rebased candidate to re-check. */
+  readonly candidate?: CandidateRevision;
   readonly approvalRefs?: readonly string[];
   readonly recoveryPolicy?: RecoveryPolicy;
 }

@@ -4,7 +4,9 @@
 import { describe, it, expect } from "vitest";
 import {
   bareCandidate,
+  conflictingLedger,
   createTransaction,
+  evidencedCandidate,
   validationOnlyCandidate,
   advanceToAwaitingApproval,
   advanceToValidated,
@@ -61,7 +63,7 @@ describe("change-transaction transitions", () => {
   });
 
   it("request_approval refuses to fire when commit_atomic does not hold", () => {
-    const tx = createTransaction({ candidate: { id: "", evidence: { validation: ["v-1"], test: ["t-1"], safety: ["s-1"] } } });
+    const tx = createTransaction({ candidate: evidencedCandidate("") });
     advanceToValidated(tx);
     const r = tx.fire("request_approval");
     expect(r.ok).toBe(false);
@@ -85,18 +87,46 @@ describe("change-transaction transitions", () => {
     const r = tx.fire("commit_change", { approvalRefs: ["appr-1"] });
     expect(r.ok).toBe(false);
     expect(r.reason).toBe(
-      "optimistic_conflict_checked does not hold: active revision rev-9 does not match transaction base revision rev-1; no explicit rebase provided",
+      "optimistic_conflict_checked does not hold: active revision rev-9 does not match transaction base revision rev-1",
     );
     expect(tx.ledger.activeRevision).toBe("rev-9");
   });
 
-  it("commit_change succeeds after an explicit rebase satisfies optimistic_conflict_checked", () => {
-    const tx = createTransaction({ ledger: baseLedgerWithInterruptedNonIdempotent() });
+  it("rebase_change: stale evidence cannot be committed", () => {
+    const tx = createTransaction({ ledger: conflictingLedger() });
     advanceToAwaitingApproval(tx);
-    const r = tx.fire("commit_change", { approvalRefs: ["appr-1"], rebaseTo: "rev-9" });
-    expect(r.ok).toBe(true);
+    expect(tx.fire("rebase_change", { target: "rev-9", candidate: evidencedCandidate() }).ok).toBe(true);
+    expect(tx.state).toBe("previewed");
+    expect(tx.baseRevision).toBe("rev-9");
+    const r = tx.fire("validate_change");
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe(
+      "evidence_bound_to_base does not hold: evidence was gathered on base revision rev-1, not on transaction base revision rev-9",
+    );
+    expect(tx.fire("commit_change", { approvalRefs: ["appr-1"] }).ok).toBe(false);
+    expect(tx.ledger.activeRevision).toBe("rev-9");
+  });
+
+  it("rebase_change: an outdated rebase target is refused", () => {
+    const tx = createTransaction({ ledger: conflictingLedger() });
+    advanceToAwaitingApproval(tx);
+    const r = tx.fire("rebase_change", { target: "rev-1", candidate: evidencedCandidate() });
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe("evidence_bound_to_base does not hold: rebase target rev-1 is not the active revision rev-9");
+    expect(tx.state).toBe("awaiting_approval");
+    expect(tx.baseRevision).toBe("rev-1");
+  });
+
+  it("rebase_change: a re-checked candidate commits", () => {
+    const tx = createTransaction({ ledger: conflictingLedger() });
+    advanceToAwaitingApproval(tx);
+    const evidence = { base: "rev-9", validation: ["v-2"], test: ["t-2"], safety: ["s-2"] };
+    expect(tx.fire("rebase_change", { target: "rev-9", candidate: { id: "rev-2", evidence } }).ok).toBe(true);
+    advanceToAwaitingApproval(tx);
+    expect(tx.fire("commit_change", { approvalRefs: ["appr-2"] }).ok).toBe(true);
     expect(tx.state).toBe("committed");
     expect(tx.ledger.revision("rev-2")!.parent).toBe("rev-9");
+    expect(tx.ledger.revision("rev-2")!.evidence).toEqual({ ...evidence, approval: ["appr-2"] });
   });
 
   it("reject_change moves validated → rejected when validation_evidence_retained does not hold", () => {

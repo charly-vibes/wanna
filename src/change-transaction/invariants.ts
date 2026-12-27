@@ -1,5 +1,5 @@
 // Purpose: invariants for the change-transaction layer
-// Responsibilities: the eight spec constraints as guard checks, each returning a precise failure reason
+// Responsibilities: the nine spec constraints as guard checks, each returning a precise failure reason
 // Rationale: every guard failure is nameable so negative tests can assert exact reasons
 import type { RevisionLedger } from "./revisions";
 import type {
@@ -50,6 +50,27 @@ export function committedEvidenceRetained(evidence: CandidateEvidence | undefine
   return { ok: true };
 }
 
+// absent evidence passes here: the retention checks own that failure
+export function evidenceBoundToBase(evidence: CandidateEvidence | undefined, baseRevision: string | null): Check {
+  if (evidence !== undefined && evidence.base !== baseRevision) {
+    return {
+      ok: false,
+      reason: `evidence_bound_to_base does not hold: evidence was gathered on base revision ${evidence.base}, not on transaction base revision ${baseRevision}`,
+    };
+  }
+  return { ok: true };
+}
+
+export function rebaseTargetsActive(target: string | undefined, activeRevision: string | null): Check {
+  if (target === undefined || target !== activeRevision) {
+    return {
+      ok: false,
+      reason: `evidence_bound_to_base does not hold: rebase target ${target ?? "(none)"} is not the active revision ${activeRevision}`,
+    };
+  }
+  return { ok: true };
+}
+
 export function commitAtomic(candidate: CandidateRevision | null): Check {
   if (candidate === null || candidate.id.length === 0) {
     return { ok: false, reason: "commit_atomic does not hold: candidate revision has no durable identity" };
@@ -57,22 +78,12 @@ export function commitAtomic(candidate: CandidateRevision | null): Check {
   return { ok: true };
 }
 
-export function optimisticConflictChecked(
-  baseRevision: string | null,
-  activeRevision: string | null,
-  rebaseTo: string | undefined,
-  ledger: RevisionLedger,
-): Check {
+export function optimisticConflictChecked(baseRevision: string | null, activeRevision: string | null): Check {
   if (activeRevision === baseRevision) return { ok: true };
-  const conflict = `optimistic_conflict_checked does not hold: active revision ${activeRevision} does not match transaction base revision ${baseRevision}`;
-  if (rebaseTo !== undefined) {
-    if (ledger.isKnown(rebaseTo)) return { ok: true };
-    return {
-      ok: false,
-      reason: `${conflict}; explicit rebase to ${rebaseTo} failed: rebase target is not a known revision`,
-    };
-  }
-  return { ok: false, reason: `${conflict}; no explicit rebase provided` };
+  return {
+    ok: false,
+    reason: `optimistic_conflict_checked does not hold: active revision ${activeRevision} does not match transaction base revision ${baseRevision}`,
+  };
 }
 
 export function inflightOperationsNotReplayed(

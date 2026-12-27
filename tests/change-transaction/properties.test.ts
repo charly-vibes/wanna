@@ -6,6 +6,7 @@ import {
   advanceToAwaitingApproval,
   advanceToValidated,
   baseLedger,
+  conflictingLedger,
   baseLedgerWithInterruptedIdempotent,
   baseLedgerWithInterruptedNonIdempotent,
   bareCandidate,
@@ -44,20 +45,58 @@ describe("change-transaction properties", () => {
     const r = conflicting.fire("commit_change", { approvalRefs: ["appr-1"] });
     expect(r.ok).toBe(false);
     expect(r.reason).toBe(
-      "optimistic_conflict_checked does not hold: active revision rev-9 does not match transaction base revision rev-1; no explicit rebase provided",
+      "optimistic_conflict_checked does not hold: active revision rev-9 does not match transaction base revision rev-1",
     );
     expect(conflicting.ledger.activeRevision).toBe("rev-9");
-    // an explicit rebase to a known revision satisfies the check
-    const rebased = createTransaction({ ledger: baseLedgerWithInterruptedNonIdempotent() });
-    advanceToAwaitingApproval(rebased);
-    expect(rebased.fire("commit_change", { approvalRefs: ["appr-1"], rebaseTo: "rev-9" }).ok).toBe(true);
-    expect(rebased.ledger.activeRevision).toBe("rev-2");
-    // a rebase to an unknown revision does not succeed
-    const badRebase = createTransaction({ ledger: baseLedgerWithInterruptedNonIdempotent() });
-    advanceToAwaitingApproval(badRebase);
-    expect(badRebase.fire("commit_change", { approvalRefs: ["appr-1"], rebaseTo: "rev-404" }).reason).toBe(
-      "optimistic_conflict_checked does not hold: active revision rev-9 does not match transaction base revision rev-1; explicit rebase to rev-404 failed: rebase target is not a known revision",
+    // once rebased onto the active revision and re-checked, the base matches again
+    const rebase = { target: "rev-9", candidate: evidencedCandidate("rev-2", "rev-9") };
+    expect(conflicting.fire("rebase_change", rebase).ok).toBe(true);
+    advanceToAwaitingApproval(conflicting);
+    expect(conflicting.fire("commit_change", { approvalRefs: ["appr-2"] }).ok).toBe(true);
+    expect(conflicting.ledger.activeRevision).toBe("rev-2");
+  });
+
+  it("TypeScript conformance test: assert invariant evidence_bound_to_base at its trust boundary and under its stated edge cases.", () => {
+    // trust boundary: evidence from another base never validates
+    const foreign = createTransaction({ candidate: evidencedCandidate("rev-2", "rev-0") });
+    foreign.fire("preview_change");
+    expect(foreign.fire("validate_change").reason).toBe(
+      "evidence_bound_to_base does not hold: evidence was gathered on base revision rev-0, not on transaction base revision rev-1",
     );
+    expect(foreign.state).toBe("previewed");
+    // commit re-checks the binding: evidence swapped after validation is refused
+    const evidence = { base: BASE, validation: ["v-1"], test: ["t-1"], safety: ["s-1"] };
+    const swapped = createTransaction({ candidate: { id: "rev-2", evidence } });
+    advanceToAwaitingApproval(swapped);
+    evidence.base = "rev-0";
+    expect(swapped.fire("commit_change", { approvalRefs: ["appr-1"] }).reason).toBe(
+      "evidence_bound_to_base does not hold: evidence was gathered on base revision rev-0, not on transaction base revision rev-1",
+    );
+    expect(swapped.ledger.activeRevision).toBe(BASE);
+    // a rebase without a candidate to re-check changes nothing
+    const ledger = conflictingLedger();
+    const tx = createTransaction({ ledger });
+    advanceToAwaitingApproval(tx);
+    expect(tx.fire("rebase_change", { target: "rev-9" }).reason).toBe(
+      "rebase_change requires the rebased candidate to re-check",
+    );
+    expect(tx.baseRevision).toBe(BASE);
+    // the active revision may move again during re-checks: conflict, then rebase again
+    expect(tx.fire("rebase_change", { target: "rev-9", candidate: evidencedCandidate("rev-2", "rev-9") }).ok).toBe(true);
+    advanceToAwaitingApproval(tx);
+    const other = createTransaction({
+      id: "tx-2",
+      baseRevision: "rev-9",
+      ledger,
+      candidate: evidencedCandidate("rev-10", "rev-9"),
+    });
+    advanceToAwaitingApproval(other);
+    expect(other.fire("commit_change", { approvalRefs: ["appr-2"] }).ok).toBe(true);
+    expect(tx.fire("commit_change", { approvalRefs: ["appr-1"] }).ok).toBe(false);
+    expect(tx.fire("rebase_change", { target: "rev-10", candidate: evidencedCandidate("rev-2", "rev-10") }).ok).toBe(true);
+    advanceToAwaitingApproval(tx);
+    expect(tx.fire("commit_change", { approvalRefs: ["appr-1"] }).ok).toBe(true);
+    expect(ledger.revision("rev-2")!.parent).toBe("rev-10");
   });
 
   it("TypeScript conformance test: assert invariant commit_atomic at its trust boundary and under its stated edge cases.", () => {
@@ -90,7 +129,7 @@ describe("change-transaction properties", () => {
     expect(evidence.safety).toEqual(["s-1"]);
     expect(evidence.approval).toEqual(["appr-1"]);
     // an incomplete bundle is refused at its trust boundary — the committed revision
-    const partial = createTransaction({ candidate: { id: "rev-2", evidence: { validation: ["v-1"] } } });
+    const partial = createTransaction({ candidate: validationOnlyCandidate() });
     advanceToAwaitingApproval(partial);
     expect(partial.fire("commit_change", { approvalRefs: ["appr-1"] }).reason).toBe(
       "validation_evidence_retained does not hold: committed revision is missing evidence kind(s): test, safety",
@@ -135,7 +174,12 @@ describe("change-transaction properties", () => {
     const tx1 = createTransaction({ ledger });
     advanceToAwaitingApproval(tx1);
     expect(tx1.fire("commit_change", { approvalRefs: ["appr-1"] }).ok).toBe(true);
-    const tx2 = createTransaction({ id: "tx-2", baseRevision: "rev-2", ledger, candidate: evidencedCandidate("rev-3") });
+    const tx2 = createTransaction({
+      id: "tx-2",
+      baseRevision: "rev-2",
+      ledger,
+      candidate: evidencedCandidate("rev-3", "rev-2"),
+    });
     advanceToAwaitingApproval(tx2);
     expect(tx2.fire("commit_change", { approvalRefs: ["appr-2"] }).ok).toBe(true);
     expect(ledger.activeRevision).toBe("rev-3");
@@ -187,8 +231,7 @@ describe("change-transaction properties", () => {
     // trust boundary: an unversioned or untested migration is not committed
     const untested = createTransaction({
       candidate: {
-        id: "rev-2",
-        evidence: { validation: ["v-1"], test: ["t-1"], safety: ["s-1"] },
+        ...evidencedCandidate(),
         migration: { migrationId: "mig-1", migrationVersion: "", tested: false },
       },
     });
@@ -200,8 +243,7 @@ describe("change-transaction properties", () => {
     // a versioned, tested migration commits atomically and is recorded on the revision
     const good = createTransaction({
       candidate: {
-        id: "rev-2",
-        evidence: { validation: ["v-1"], test: ["t-1"], safety: ["s-1"] },
+        ...evidencedCandidate(),
         migration: { migrationId: "mig-1", migrationVersion: "mig-2026-01", tested: true },
       },
     });
