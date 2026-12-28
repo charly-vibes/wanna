@@ -40,7 +40,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: charly-vibes/tambor
-          ref: 2bbaa3e14205799e0630d7625acc8eca55340734
+          ref: 53c12bb
           path: tambor-src
 
       - name: Place tambor at ../tambor (the @tambor/* alias target)
