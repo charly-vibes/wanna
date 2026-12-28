@@ -8,7 +8,6 @@
 // Rationale: tambor-y9d.2 descope ruling — demo-local logic is the view
 //   mapping only; every button vector routes through the per-app ops seam
 //   (makeOpsApp), exactly the path a mounted click would take
-import type { IntentList } from "@tambor/events/bubble.ts";
 import { call, render } from "@tambor/model/component.ts";
 import { slider } from "@tambor/components/numeric/slider.ts";
 import { textarea } from "@tambor/components/textarea/textarea.ts";
@@ -18,6 +17,7 @@ import {
   withColor,
   type Color,
   type Elem,
+  type IntentList,
 } from "@tambor/views/model.ts";
 import { verticalLayout } from "@tambor/views/layout.ts";
 import type { Path } from "@tambor/effects/paths.ts";

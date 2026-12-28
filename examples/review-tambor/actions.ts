@@ -5,11 +5,14 @@
 //   demo-fresh / demo-reconcile on the per-app registry; each fires the real
 //   HeadlessReviewClient command, then refreshes the folded projection through
 //   a sync refresh vector rendered by outcomeLabel — the shell owns every
-//   outcome, this only renders it
+//   outcome, this only renders it. Post-consolidation contract: registry
+//   entries are core effect functions — `(ctx, ...args) => Effect[] | void`;
+//   the state stays in the app, the sync return applies nothing, and the
+//   async completion re-enters through a refresh effect vector.
 // Rationale: tambor-y9d.2 descope ruling — no shell semantics re-implemented;
 //   extracted from index.ts for the file-shape gate. The fire-then-refresh
 //   bridge is seam plumbing, not policy.
-import type { InterHandler } from "@tambor/interop/seam.ts";
+import type { EffectFn } from "@tambor/effects/dispatch.ts";
 import type { HeadlessReviewClient, HeadlessView } from "../review-headless";
 import { outcomeLabel, type ReviewTamborState } from "./state";
 
@@ -22,12 +25,24 @@ interface ActionOutcome {
 /** The mutable holder for the ops app — the registry is built before
  * makeOpsApp returns, so async completions dispatch through the holder. */
 export interface AppHolder {
-  readonly app: { value?: { dispatch(batch: unknown): void } | undefined };
+  readonly app: {
+    value?:
+      | { dispatch(batch: unknown): void; getState(): unknown }
+      | undefined;
+  };
 }
 
-/** Async bridge: fire the shell command, then refresh via a sync vector. */
+/** Async bridge: fire the shell command, then refresh via a sync vector.
+ * Data in, data out: the sync return is void (the state belongs to the
+ * app); the command's arguments carry what the act needs. */
 function shellAction(
-  holder: { app: { value?: { dispatch(batch: unknown): void } | undefined } },
+  holder: {
+    app: {
+      value?:
+        | { dispatch(batch: unknown): void; getState(): unknown }
+        | undefined;
+    };
+  },
   client: () => HeadlessReviewClient | null,
   track: (p: Promise<unknown>) => void,
   act: (
@@ -35,12 +50,13 @@ function shellAction(
     args: readonly unknown[],
     state: ReviewTamborState,
   ) => Promise<ActionOutcome>,
-): InterHandler {
-  return (state, ...args) => {
+): EffectFn {
+  return (_ctx, ...args) => {
     const c = client();
-    if (c === null) return state;
+    if (c === null) return;
+    const state = holder.app.value?.getState() as ReviewTamborState;
     track(
-      act(c, args, state as ReviewTamborState)
+      act(c, args, state)
         .then((outcome) => {
           holder.app.value?.dispatch([
             ["refresh", outcome.view ?? c.view(), outcome.label],
@@ -53,14 +69,13 @@ function shellAction(
           ]);
         }),
     );
-    return state;
   };
 }
 
 /** Register the demo-* shell-action vectors on the per-app registry. */
 export function registerShellActions(
-  registry: Map<string, InterHandler>,
-  holder: { app: { value?: { dispatch(batch: unknown): void } | undefined } },
+  registry: Map<string, EffectFn>,
+  holder: AppHolder,
   client: () => HeadlessReviewClient | null,
   track: (p: Promise<unknown>) => void,
 ): void {

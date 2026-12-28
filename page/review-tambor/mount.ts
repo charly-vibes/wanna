@@ -18,7 +18,7 @@
 //   1px clamp factory and pointer rescale from the workaround era are gone.
 //   wanna keeps only demo presentation: the paper-chrome frame, the INK ink,
 //   the transparent keyboard/pointer surface, and fit-to-width narrowing.
-import { bounds, type Elem } from "@tambor/views/model.ts";
+import { bounds, type Elem, type Intent } from "@tambor/views/model.ts";
 import { DomBackend } from "@tambor/render/dom.ts";
 import {
   RealDomElement,
@@ -26,7 +26,6 @@ import {
   type HostDoc,
   type HostElement,
 } from "@tambor/interop/domhost.ts";
-import type { Intent } from "@tambor/events/bubble.ts";
 import { dispatch } from "@tambor/events/dispatch.ts";
 import type { TamborEvent } from "@tambor/events/event.ts";
 import type { TamborReviewApp } from "../../examples/review-tambor";
