@@ -4,21 +4,23 @@
 //   layer: typed outcomes, displayed-revision bookkeeping, fresh review),
 //   build the per-app ops seam (makeOpsApp — never the global registry) over
 //   the refresh/arm-fault handlers plus the demo-* shell actions
-//   (actions.ts), and expose settle/armFault for hosts and tests
+//   (actions.ts), name the widget refs the view carries (app.refs, for the
+//   host's event router), and expose settle/armFault for hosts and tests
 // Rationale: tambor-y9d.2 descope ruling — no shell semantics are
 //   re-implemented here: every command routes through the HeadlessReviewClient
 //   over the public barrel, the port wrapper (port.ts) is declared
 //   infrastructure, and this file adds only seam plumbing. Pattern reference:
 //   tambor's logo example (per-app registry + view/dispatch/getState wire).
+import { sliderRefs } from "@tambor/components/numeric/slider.ts";
 import { applyTextareaIntents } from "@tambor/components/textarea/edit.ts";
+import { textareaRefs } from "@tambor/components/textarea/textarea.ts";
 import { makeOpsApp } from "@tambor/interop/app.ts";
 import {
   makeRegistry,
-  seamSelect,
   seamSet,
   type InterHandler,
 } from "@tambor/interop/seam.ts";
-import { updatePath, type Path } from "@tambor/effects/paths.ts";
+import { refHost, type RefHost } from "@tambor/refs.ts";
 import type { Elem } from "@tambor/views/model.ts";
 import { openHeadlessReview, type HeadlessView } from "../review-headless";
 import type { OpenReviewSessionInput } from "@wanna/composition-shell";
@@ -30,22 +32,37 @@ import { reviewTamborView } from "./view";
 // the demo's path vocabulary, re-exported for hosts and UI-driving tests
 export { DRAFT_PATH } from "./view";
 
-/** The textarea editing intents applyTextareaIntents applies itself; the
- * app-level registry must route them through the interpreter or the
- * textarea's typing/editing is silently dropped (unknown tags are skipped). */
+/** The named editing intents applyTextareaIntents applies itself (both
+ * textarea profiles); the app-level registry must route them through the
+ * interpreter or the textarea's typing/editing is silently dropped (unknown
+ * tags are skipped). Its raw `set` writes are bridged separately, and the
+ * clipboard intents belong to the host's backend (the page mount). */
 const TEXTAREA_INTENTS: readonly string[] = [
   "insert-text",
   "insert-newline",
   "delete-backward",
+  "delete-forward",
   "backward-char",
   "forward-char",
   "previous-line",
   "next-line",
+  "backward-word",
+  "forward-word",
+  "move-to-line-start",
+  "move-to-line-end",
+  "move-to-document-start",
+  "move-to-document-end",
+  "select-all",
+  "undo",
+  "redo",
 ];
 
+/** The refs the view's widgets carry; the host's event router resolves them. */
+const REFS: RefHost = refHost([textareaRefs, sliderRefs]);
+
 /** A corpus-dialect path: every step is a navigator (the corpus walk —
- * paths-walk — rejects plain keys). The textarea and the slider emit in
- * different dialects; the bridge routes each to its own walker. */
+ * paths-walk — rejects plain keys). The textarea and the slider emit `set`
+ * in different dialects; the bridge routes each to its own walker. */
 function isCorpusPath(path: unknown): boolean {
   return (
     Array.isArray(path) &&
@@ -63,6 +80,8 @@ type TamborOpenInput = OpenReviewSessionInput & { readonly artifactId: string };
 export interface TamborReviewApp {
   /** the current tambor view (projection → widgets) */
   view(): Elem;
+  /** the widget refs `view()` names — the event router needs them */
+  readonly refs: RefHost;
   /** tambor seam dispatch — the same path a button click routes through */
   dispatch(batch: unknown): void;
   /** the plain-data state the view renders */
@@ -115,25 +134,18 @@ function demoHandlers(faults: FaultPort): Map<string, InterHandler> {
     r.set(
       intent,
       (state, ...args) =>
-        applyTextareaIntents(state, [[intent, ...args]])
-          .state as ReviewTamborState,
+        applyTextareaIntents(state, [[intent, ...args]]).state,
     );
   }
 
-  /** The update bridge: the textarea's cursor/selection writes arrive as
-   * corpus-dialect updates (its interpreter walks navigator paths), the
-   * slider's as plain seam-dialect updates — route each to its walker. */
-  r.set("update", (state, path, f) => {
-    const fn = f as (old: unknown) => unknown;
-    if (isCorpusPath(path)) {
-      return updatePath(state, path as Path, fn);
-    }
-    return seamSet(
-      state,
-      path as readonly unknown[],
-      fn(seamSelect(state, path as readonly unknown[])),
-    );
-  });
+  /** The set bridge: the textarea's cursor/selection writes carry corpus
+   * paths (its interpreter walks navigator paths), the slider's carry plain
+   * seam paths — route each to its walker. */
+  r.set("set", (state, path, value) =>
+    isCorpusPath(path)
+      ? applyTextareaIntents(state, [["set", path, value]]).state
+      : seamSet(state, path as readonly unknown[], value),
+  );
 
   return r;
 }
@@ -174,6 +186,7 @@ export async function openTamborReview(
   holder.app.value = opsApp;
   const app: TamborReviewApp = {
     view: () => reviewTamborView(opsApp.getState() as ReviewTamborState),
+    refs: REFS,
     dispatch: (batch: unknown) => {
       opsApp.dispatch(batch);
     },

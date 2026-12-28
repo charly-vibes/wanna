@@ -10,6 +10,9 @@ export interface ReviewTamborState {
   readonly view: HeadlessView;
   /** the host advance control's slider target */
   readonly advanceTo: number;
+  /** the slider's gesture state: true while its pointer is down, which is
+   * when the slider listens for moves */
+  readonly sliderDown: boolean;
   /** the textarea draft, written through DRAFT_PATH by the textarea */
   readonly draft: string;
   /** the contextual focus value the textarea compares against its text path
@@ -35,6 +38,7 @@ export function initialTamborState(
   return {
     view,
     advanceTo,
+    sliderDown: false,
     draft: "",
     focus: null,
     outcome: "session open — a review is pending",

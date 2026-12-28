@@ -3,7 +3,8 @@
 //   DomBackend + realDomFactory
 // Responsibilities: one DomBackend over the demo's TamborReviewApp with the
 //   real-DOM element factory; the subscription wire routes every forwarded
-//   event through tambor's corpus event router, hands the intents to
+//   event through tambor's corpus event router (with the app's widget refs),
+//   writes the clipboard intents to the browser clipboard, hands the rest to
 //   app.dispatch, re-draws — and re-draws again once the demo's async shell
 //   commands settle (the sync redraw after dispatch cannot see their result);
 //   settleAndRedraw/unmount for hosts and tests
@@ -25,6 +26,7 @@ import {
   type HostDoc,
   type HostElement,
 } from "@tambor/interop/domhost.ts";
+import type { Intent } from "@tambor/events/bubble.ts";
 import { dispatch } from "@tambor/events/dispatch.ts";
 import type { TamborEvent } from "@tambor/events/event.ts";
 import type { TamborReviewApp } from "../../examples/review-tambor";
@@ -63,12 +65,17 @@ function wireSurface(
   focusTarget: HostElement,
 ): void {
   backend.subscribe((ev: TamborEvent) => {
-    const intents = dispatch(app.view(), ev);
+    const intents = dispatch(app.view(), ev, "strict", app.refs);
     if (intents.length > 0) {
-      app.dispatch(intents);
-      const wantsFocus = intents.some(
-        (it) => (it as unknown[])[0] === "request-focus",
-      );
+      // the clipboard intents are the backend's to apply, not the app's
+      const batch: Intent[] = [];
+      for (const it of intents) {
+        if (it[0] === "clipboard-copy" || it[0] === "clipboard-cut") {
+          backend.copyToClipboard(it[1] as string);
+        } else batch.push(it);
+      }
+      app.dispatch(batch);
+      const wantsFocus = intents.some((it) => it[0] === "request-focus");
       if (wantsFocus) focusTarget.focus?.();
     }
     backend.draw(app.view());
@@ -154,32 +161,45 @@ export function mountReviewDemo(
 ): ReviewPageHandle {
   const [viewW, viewH] = bounds(app.view());
   const eff = effectiveScale(scale, containerSize[0], app.view());
+  const mounted = buildStage(doc, containerSize, eff, viewW, viewH);
 
+  wireSurface(mounted.backend, app, mounted.surface.host);
+  mounted.backend.draw(app.view());
+  container.appendChild(mounted.stage.host);
+
+  return {
+    ...mounted,
+    app,
+    scale: eff,
+    ...pageHandle(container, mounted.stage, mounted.backend, app),
+  };
+}
+
+/** The backend, its root, the frame and the input surface, wired together
+ * but not yet subscribed or drawn: the mount wire's assembly half. */
+function buildStage(
+  doc: HostDoc,
+  containerSize: readonly [number, number],
+  eff: number,
+  viewW: number,
+  viewH: number,
+): Omit<ReviewPageHandle, "app" | "scale" | "settleAndRedraw" | "unmount"> {
   const backend = new DomBackend({
     createElement: inkFactory(doc),
     containerSize: containerSize as unknown as [number, number],
     cellScale: eff,
+    clipboard: globalThis.navigator?.clipboard,
   });
-  const root = backend.root as RealDomElement;
-
   const stage = new RealDomElement("div", doc);
   styleStage(stage, viewW, viewH, eff);
-  stage.host.appendChild(root.host);
+  stage.host.appendChild((backend.root as RealDomElement).host);
   const surface = mountSurface(doc, viewW, viewH, eff, backend);
   stage.host.appendChild(surface.host);
-
-  wireSurface(backend, app, surface.host);
-  backend.draw(app.view());
-  container.appendChild(stage.host);
-
   return {
     backend,
-    app,
-    root,
+    root: backend.root as RealDomElement,
     surface,
     stage,
-    scale: eff,
-    ...pageHandle(container, stage, backend, app),
   };
 }
 

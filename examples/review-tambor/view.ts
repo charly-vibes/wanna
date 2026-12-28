@@ -12,7 +12,6 @@ import type { IntentList } from "@tambor/events/bubble.ts";
 import { call, render } from "@tambor/model/component.ts";
 import { slider } from "@tambor/components/numeric/slider.ts";
 import { textarea } from "@tambor/components/textarea/textarea.ts";
-import { indexForPosition, measureUnit } from "@tambor/render/backend.ts";
 import {
   button,
   label as labelNode,
@@ -36,7 +35,7 @@ const stepKeypath = (...keys: readonly string[]): Path =>
   keys.map((k) => ["keypath", k]) as unknown as Path;
 export const DRAFT_PATH: Path = step("draft");
 export const ADVANCE_TO_PATH: Path = step("advanceTo");
-const SLIDER_MDOWN_PATH: Path = step("slider-mdown?");
+const SLIDER_DOWN_PATH: Path = step("sliderDown");
 const TEXTAREA_TEXT_PATH: Path = stepKeypath("draft");
 const TEXTAREA_EXTRA_PATH: Path = stepKeypath("::extra", "review-draft");
 
@@ -70,10 +69,10 @@ function advanceRow(s: ReviewTamborState): Elem {
         min: 0,
         max: Math.max(12, s.view.taskRevision + 2),
         "integer?": true,
-        "mdown?": false,
+        "mdown?": s.sliderDown,
         "max-width": 60,
         $num: ADVANCE_TO_PATH,
-        "$mdown?": SLIDER_MDOWN_PATH,
+        "$mdown?": SLIDER_DOWN_PATH,
       }),
     ) as Elem,
     fxButton(
@@ -102,10 +101,6 @@ function reviewRow(s: ReviewTamborState): Elem {
       // cursor/selection on every redraw
       state: textareaExtra(s),
       font: null,
-      // the backend service: the glyph cell containing x (backend_contract)
-      indexForPosition: (font, text, x, y) =>
-        indexForPosition(measureUnit, (font ?? null) as never, text, x, y),
-      now: Date.now(),
     }),
     fxButton(
       "Submit feedback",
