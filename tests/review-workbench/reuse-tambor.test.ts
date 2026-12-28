@@ -23,7 +23,6 @@ import {
   type ScenarioStorage,
 } from "./reuse-scenarios";
 import { TextBackend } from "@tambor/render/text.ts";
-import type { AnyDraw } from "@tambor/render/primitives.ts";
 import { bounds } from "@tambor/views/model.ts";
 
 const FIXTURE = {
@@ -40,7 +39,7 @@ const FIXTURE = {
 function renderedText(app: TamborReviewApp): string {
   const view = app.view();
   const backend = new TextBackend({ containerSize: bounds(view) });
-  backend.draw(view as unknown as AnyDraw);
+  backend.draw(view as unknown as Parameters<TextBackend["draw"]>[0]);
   return backend.grid.map((row) => row.join("")).join("\n");
 }
 
